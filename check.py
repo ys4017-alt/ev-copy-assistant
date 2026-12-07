@@ -15,6 +15,64 @@ from retrieval import BRANDS, COPY_FIELDS, DATA, DB_PATH, GUIDES, MODEL_BRAND, g
 LIMITS = {"social": {"headline": 40, "text": 125}, "search": {"headline": 30, "description": 90},
           "email": {"subject": 50, "preheader": 90}}
 EMAIL_WORDS = (120, 200)
+
+# Where an ad will run, and the characters each field gets there. Overrides LIMITS for those fields.
+#   rec = characters shown before the platform cuts the text ("See more"); longer text still runs
+#   max = hard limit; the platform rejects longer text
+# The writer and check_rules() use max if there is one, else rec. The UI (app.py) also shows rec as a warning.
+# Sources: see CHANGES.md. Email has no placements.
+PLACEMENTS = {
+    "social": {
+        "meta_feed": {
+            "label": "Meta feed (Facebook / Instagram)", "preview": "meta",
+            "fields": {"text": {"name": "Primary text", "rec": 125},
+                       "headline": {"name": "Headline", "rec": 40}},
+            "note": "On mobile, headlines are cut at about 27 characters.",
+        },
+        "meta_carousel": {
+            "label": "Meta carousel", "preview": "meta",
+            "fields": {"text": {"name": "Primary text", "rec": 80},
+                       "headline": {"name": "Card headline", "rec": 45}},
+        },
+        "tiktok": {
+            "label": "TikTok in-feed", "preview": "tiktok",
+            "fields": {"text": {"name": "Ad text", "rec": 80, "max": 100}},
+            "note": "TikTok shows no headline: only the ad text runs.",
+        },
+    },
+    "search": {
+        "google_rsa": {
+            "label": "Google responsive search ad", "preview": "google",
+            "fields": {"headline": {"name": "Headline", "max": 30},
+                       "description": {"name": "Description", "max": 90}},
+        },
+    },
+}
+
+
+def limits_for(channel, placement=None):
+    """Character limit per field: the channel's defaults, replaced by the placement's limits where it has one."""
+    limits = dict(LIMITS[channel])
+    spec = PLACEMENTS.get(channel, {}).get(placement)
+    for field, fs in (spec["fields"].items() if spec else []):
+        limits[field] = fs.get("max") or fs["rec"]
+    return limits
+
+
+def targets_for(channel, placement=None):
+    """What the writer should aim for: the placement's rec where it is below the hard limit, else the limit.
+    LLMs miscount characters and tend to land on or just over a stated limit, so aiming lower leaves room."""
+    targets = limits_for(channel, placement)
+    spec = PLACEMENTS.get(channel, {}).get(placement)
+    for field, fs in (spec["fields"].items() if spec else []):
+        if fs.get("rec") and fs["rec"] < targets[field]:
+            targets[field] = fs["rec"]
+    return targets
+
+
+def words_for(chars):
+    """Rough word budget for a character count (English ad copy averages ~6 characters per word incl. space)."""
+    return max(1, chars // 6)
 SPEC_FIELDS = ["variant", "range_miles", "battery_capacity_kwh", "charging_speed_kw", "acceleration_0_60_mph",
                "top_speed_mph", "price_usd", "drive_type", "seating_capacity", "cargo_volume_cubic_ft",
                "warranty_years"]
@@ -82,14 +140,14 @@ def number_problems(text, model):
     return [x for x in found if x.rstrip(".,") not in allowed]
 
 
-def check_rules(variant, brand, channel, model=None, cards=None):
-    """List of rule problems for one variant (empty = pass)."""
+def check_rules(variant, brand, channel, model=None, cards=None, placement=None):
+    """List of rule problems for one variant (empty = pass). placement: a key of PLACEMENTS[channel], or None."""
     fields = COPY_FIELDS[channel]
     copy = " ".join(variant.get(f, "") for f in fields)
     full = copy + " " + variant.get("disclaimer", "")
     problems = []
 
-    for field, limit in LIMITS[channel].items():
+    for field, limit in limits_for(channel, placement).items():
         if len(variant.get(field, "")) > limit:
             problems.append(f"length: {field} is {len(variant[field])} chars (max {limit})")
     if channel == "email":
@@ -97,8 +155,11 @@ def check_rules(variant, brand, channel, model=None, cards=None):
         if not EMAIL_WORDS[0] <= n <= EMAIL_WORDS[1]:
             problems.append(f"length: body is {n} words ({EMAIL_WORDS[0]}-{EMAIL_WORDS[1]})")
 
+    # "Full Self-Driving" is Tesla's own feature name (checked for "(Supervised)" below), so it must not
+    # trigger the banned term "self-driving"; any other "self-driving" is still caught.
+    banned_copy = re.sub(r"Full Self-Driving", " ", copy) if brand == "Tesla" else copy
     for term in banned_terms(brand):
-        if _has(term, copy):
+        if _has(term, banned_copy):
             problems.append(f"banned: '{term}'")
     for name, owner in FEATURE_OWNER.items():
         if owner != brand and _has(name, copy) and f"banned: '{name}'" not in problems:
