@@ -26,6 +26,7 @@ class State(TypedDict, total=False):
     brief: str
     brand: str
     channel: str
+    placement: str    # where the ad runs (check.PLACEMENTS key) or None: sets the character limits
     model: str
     draft: dict       # latest generate() result
     reviews: list     # one per variant: {"rules", "unsupported", "tone", "claims"}
@@ -39,13 +40,15 @@ def _copy_text(variant, channel):
 
 
 def write(state):
-    draft = generate(state["brief"], state["brand"], state["channel"], state.get("model"))
+    draft = generate(state["brief"], state["brand"], state["channel"], state.get("model"),
+                     placement=state.get("placement"))
     return {"draft": draft, "attempts": 1, "history": []}
 
 
 def rules(state):
     d = state["draft"]
-    return {"reviews": [{"rules": check_rules(v, state["brand"], state["channel"], d["model"], d["cards"])}
+    return {"reviews": [{"rules": check_rules(v, state["brand"], state["channel"], d["model"], d["cards"],
+                                              placement=state.get("placement"))}
                         for v in d["variants"]]}
 
 
@@ -71,7 +74,8 @@ def feedback_text(reviews):
 def rewrite(state):
     d = state["draft"]
     new = generate(state["brief"], state["brand"], state["channel"], d["model"],
-                   previous=d["variants"], feedback=feedback_text(state["reviews"]))
+                   previous=d["variants"], feedback=feedback_text(state["reviews"]),
+                   placement=state.get("placement"))
     history = state["history"] + [{"draft": d, "reviews": state["reviews"]}]
     return {"draft": new, "attempts": state["attempts"] + 1, "history": history}
 
@@ -101,9 +105,10 @@ def build_graph():
 GRAPH = build_graph()
 
 
-def run(brief, brand, channel, model=None, on_update=None):
-    """Run the graph; on_update(node_name, state_so_far, seconds) fires after every node."""
-    state = {"brief": brief, "brand": brand, "channel": channel, "model": model}
+def run(brief, brand, channel, model=None, on_update=None, placement=None):
+    """Run the graph; on_update(node_name, state_so_far, seconds) fires after every node.
+    placement: a key of check.PLACEMENTS[channel]; None keeps the channel's default limits."""
+    state = {"brief": brief, "brand": brand, "channel": channel, "model": model, "placement": placement}
     start = time.perf_counter()
     for update in GRAPH.stream(state, stream_mode="updates"):
         for node, change in update.items():

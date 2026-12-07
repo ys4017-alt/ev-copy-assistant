@@ -13,45 +13,13 @@ import json
 
 import streamlit as st
 
-from check import check_rules, judge, unsupported
+from check import PLACEMENTS, check_rules, judge, unsupported
 from pipeline import MAX_ATTEMPTS, _copy_text, passed, run
 from retrieval import (BRANDS, COPY_FIELDS, DATA, MODEL_BRAND, _encode, _kb, delete_copy, list_copies,
                        save_copy, set_copy_status)
 
 COPY_NAME = {"Ioniq 5": "IONIQ 5", "Ioniq 6": "IONIQ 6"}
 CHANNELS = {"social": "Social ad", "search": "Search ad", "email": "Email"}
-
-# Where the ad will run, and how many characters each field gets there.
-#   rec = characters shown before the platform cuts the text ("See more" / "…"); longer text still runs
-#   max = hard limit; the platform rejects longer text
-# Sources for every number are listed in CHANGES.md. Email has no placement limits.
-PLACEMENTS = {
-    "social": {
-        "meta_feed": {
-            "label": "Meta feed (Facebook / Instagram)", "preview": "meta",
-            "fields": {"text": {"name": "Primary text", "rec": 125},
-                       "headline": {"name": "Headline", "rec": 40}},
-            "note": "On mobile, headlines are cut at about 27 characters.",
-        },
-        "meta_carousel": {
-            "label": "Meta carousel", "preview": "meta",
-            "fields": {"text": {"name": "Primary text", "rec": 80},
-                       "headline": {"name": "Card headline", "rec": 45}},
-        },
-        "tiktok": {
-            "label": "TikTok in-feed", "preview": "tiktok",
-            "fields": {"text": {"name": "Ad text", "rec": 80, "max": 100}},
-            "note": "TikTok shows no headline: only the ad text runs.",
-        },
-    },
-    "search": {
-        "google_rsa": {
-            "label": "Google responsive search ad", "preview": "google",
-            "fields": {"headline": {"name": "Headline", "max": 30},
-                       "description": {"name": "Description", "max": 90}},
-        },
-    },
-}
 
 st.set_page_config(page_title="EV Copy Assistant", page_icon="⚡", layout="wide")
 
@@ -149,9 +117,11 @@ def preview_html(variant, spec, brand, model):
 
 def placement_spec(result_channel, stored_placement):
     """The placement to measure a result against. If the result is from the channel picked in the sidebar,
-    follow the sidebar, so the marketer can switch placements without writing new copy."""
+    follow the sidebar, so the marketer can switch placements without writing new copy.
+    The returned spec carries its PLACEMENTS key, so an edit is re-checked against the same placement."""
     key = placement if result_channel == channel else stored_placement
-    return PLACEMENTS.get(result_channel, {}).get(key)
+    spec = PLACEMENTS.get(result_channel, {}).get(key)
+    return dict(spec, key=key) if spec else None
 
 
 # --- rendering ----------------------------------------------------------------------------------
@@ -197,7 +167,12 @@ def placement_problems(variant, spec):
 
 
 def problems_of(review, variant=None, spec=None):
-    return (review["rules"] + [f"Unsupported claim: {c}" for c in review["unsupported"]]
+    rules = review["rules"]
+    if spec:
+        # The placement check below measures these fields against the placement shown now (which can differ
+        # from the one the copy was written for), so drop check.py's length line for the same fields.
+        rules = [p for p in rules if not any(p.startswith(f"length: {f} ") for f in spec["fields"])]
+    return (rules + [f"Unsupported claim: {c}" for c in review["unsupported"]]
             + placement_problems(variant or {}, spec))
 
 
@@ -286,7 +261,8 @@ def edit_form(state, i, variant, spec=None):
         new = dict(variant, **edited, edited=True)
         draft = state["draft"]
         with st.spinner("Checking your edit…"):
-            rules_found = check_rules(new, state["brand"], channel, draft["model"], draft["cards"])
+            rules_found = check_rules(new, state["brand"], channel, draft["model"], draft["cards"],
+                                      placement=spec["key"] if spec else None)
             j = judge([_copy_text(new, channel)], state["brand"], draft["basket"]["cards"],
                       draft["basket"]["specs"], tone=True)[0]
         draft["variants"][i] = new
@@ -359,7 +335,7 @@ with create:
     if go:
         box = st.status("Finding facts and writing two versions…", expanded=True)
         area = st.empty()
-        spec_now = PLACEMENTS.get(channel, {}).get(placement)
+        spec_now = placement_spec(channel, placement)
         steps = []  # kept with the result, so the finished steps still show after the page redraws
 
         def step(text):
@@ -389,7 +365,8 @@ with create:
                 draw_variants(area, state, "reviewed", spec_now)
 
         try:
-            result = run(brief.strip(), brand, channel, None if model == "(any)" else model, on_update=on_update)
+            result = run(brief.strip(), brand, channel, None if model == "(any)" else model, on_update=on_update,
+                         placement=placement)
         except Exception as e:  # e.g. Groq rate limit (free tier: ~3 requests per minute per model)
             box.update(label="Something went wrong", state="error", expanded=True)
             st.error(f"{e}\n\nIf this is a rate limit, wait a minute and click Write copy again.")
