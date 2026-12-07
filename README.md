@@ -5,6 +5,8 @@ vehicles. Copy is grounded in owner's-manual facts and spec numbers, written in 
 then checked by rules and an LLM fact-check judge before it is returned.
 
 Brands: **Tesla** (main), Hyundai, Chevrolet. Channels: social ad, search ad, email.
+Placements (where the ad runs, each with its own character limits): Meta feed, Meta carousel, TikTok in-feed,
+Google responsive search ad.
 
 ---
 
@@ -69,16 +71,31 @@ streamlit run app.py                                      # opens http://localho
 
 The first start takes about 10 seconds while the embedding model downloads and loads.
 
+What the UI does:
+
+- **Where will it run?** Pick a placement (social and search). The writer aims for that platform's character
+  limits, the rule check measures against them, and you can switch placement after writing to re-measure the
+  same copy without a new LLM call.
+- **Progress box:** the write → rule check → fact check → rewrite steps tick off live, with timings.
+- **Ad preview** of each version on the chosen platform, cut where the platform cuts the text, with a
+  **character meter** per field (green fits, amber is cut off behind "See more", red is rejected) and one
+  status badge ("Ready to publish" / "Needs fixes").
+- **Photos:** Meta and TikTok previews show sample photos (tagged "Sample image"), or upload your own image in
+  the sidebar to preview the copy over a real creative (session only, not saved).
+- **Edit, Save, Approve** each version; a **Copy text** button per field; the **Saved & approved** tab filters
+  saved copy and downloads it as a CSV. Approved copy becomes a few-shot example for future copy.
+
 ---
 
 ## How it works
 
 ```
-brief + brand + channel
+brief + brand + channel + placement
    │
    ├─ retrieve: 5 feature cards (embedding + TF-IDF hybrid search, filtered by brand and model)
    ├─ specs: numbers for the model from SQLite (the only allowed source of numbers)
-   ├─ brand rules: voice, vocabulary, banned words, claim rules, channel limits (always included)
+   ├─ brand rules: voice, vocabulary, banned words, claim rules (always included)
+   ├─ character limits: the placement's limits (else the channel's), with a lower target where one exists
    └─ examples: 2 approved ads (copy the marketer approved first, then best-performing past ads)
    │
    ▼
@@ -92,7 +109,7 @@ write (LLM) ─► rule check ─► fact-check judge ─► pass ──► resu
 | Embeddings (all-MiniLM-L6-v2) + TF-IDF hybrid retrieval, reciprocal rank fusion | `retrieval.py` |
 | Rule-based router (technical / brand / industry) with brand filtering | `retrieval.py` (`route`, `retrieve`) |
 | Grounded generation with structured JSON output, few-shot examples, channel templates | `generate.py` |
-| Rule-based output checks (Tier 1 evals) | `check.py` (`check_rules`) |
+| Rule-based output checks (Tier 1 evals), placement-aware length limits | `check.py` (`check_rules`, `PLACEMENTS`, `limits_for`) |
 | LLM-as-judge for grounding and tone, calibrated against labelled claims | `check.py` (`judge`, `calibrate`) |
 | Agentic write → check → rewrite loop | `pipeline.py` (LangGraph) |
 | Feedback loop: approved copy becomes few-shot examples | `retrieval.py` (`get_examples`) |
@@ -111,6 +128,8 @@ OpenAI-compatible endpoint, as in the course's M7 notebooks.
 | Past ad performance | `ev.db` table `ads` (made by `make_ad_samples.py`) | **Synthetic** |
 | Brand guidelines | `data/brand_guidelines_{tesla,hyundai,chevrolet}.md` | **Fictional**, written for this project; not official brand documents |
 | Feature cards | `data/feature_cards.json` (159 cards, 9 models) | Summaries of real owner's manuals, written in our own words, with PDF page citations |
+| Ad-preview photos | `assets/ad_images/` (5 photos) | Stock photos used only as placeholders in the UI previews; sources and licences: _to fill in_ |
+| Placement character limits | `check.py` (`PLACEMENTS`) | Published platform specs (Meta, TikTok, Google Ads); sources in `CHANGES.md` |
 
 Vehicle specs: "Electric Vehicle Market and Pricing Dataset 2026" by patelris, Kaggle,
 https://www.kaggle.com/datasets/patelris/electric-vehicle-market-and-pricing-dataset-2026, licensed under
@@ -138,8 +157,10 @@ they were used locally (`retrieval.py build-manual`, `check_cards.py`) to write 
 | `pipeline.py` | LangGraph graph: write → rule check → judge → rewrite |
 | `retrieval.py` | Knowledge base, hybrid search, router, SQLite helpers (specs, past ads, saved copy) |
 | `generate.py` | Prompt assembly and Groq calls |
-| `check.py` | Rule checks and the LLM judge |
-| `app.py` | Streamlit UI used in the presentation |
+| `check.py` | Rule checks, placement character limits (`PLACEMENTS`) and the LLM judge |
+| `app.py` | Streamlit UI used in the presentation (placements, previews, meters, progress box, image upload) |
+| `.streamlit/config.toml` | Streamlit theme |
+| `assets/ad_images/` | Sample photos for the ad previews |
 | `test_api.py` | Smoke test for a running server |
 | `eval_retrieval.py` | Retrieval evaluation (recall@5, routing, brand leaks) |
 | `load_data.py`, `make_ad_samples.py` | Build `ev.db` from `data/ev_market_2026.csv` and the synthetic ads |
@@ -149,6 +170,7 @@ they were used locally (`retrieval.py build-manual`, `check_cards.py`) to write 
 | `index/` | Prebuilt knowledge base (`kb.json` text, `kb.npy` embeddings) |
 | `docs/project_steps_share_en.html` | Step-by-step project walkthrough and team decisions |
 | `docs/decisions.md` | Team decisions: what is pending, what was decided and why |
+| `CHANGES.md` | Log of the Streamlit UI update: what changed, in which file, and why |
 
 ## Local development
 
