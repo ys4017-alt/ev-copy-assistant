@@ -107,8 +107,8 @@ Google search previews stay text-only (real responsive search ads have no image)
 Each photo has a focus point (CSS `object-position`) in `BRAND_IMAGE`; adjust it there if a photo is swapped.
 Missing image files fall back to the old placeholder.
 
-**Photo sources and licences:** _to fill in: where each photo comes from and its licence (e.g. Unsplash /
-Pexels licence), as for the data sources in the README._
+**Photo sources:** from the Tesla, Hyundai and Chevrolet websites, © the respective companies. Used only as
+placeholders in the previews of this non-commercial class project (credited in the README's Data table).
 
 ---
 

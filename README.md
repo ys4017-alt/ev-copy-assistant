@@ -128,7 +128,7 @@ OpenAI-compatible endpoint, as in the course's M7 notebooks.
 | Past ad performance | `ev.db` table `ads` (made by `make_ad_samples.py`) | **Synthetic** |
 | Brand guidelines | `data/brand_guidelines_{tesla,hyundai,chevrolet}.md` | **Fictional**, written for this project; not official brand documents |
 | Feature cards | `data/feature_cards.json` (159 cards, 9 models) | Summaries of real owner's manuals, written in our own words, with PDF page citations |
-| Ad-preview photos | `assets/ad_images/` (5 photos) | Stock photos used only as placeholders in the UI previews; sources and licences: _to fill in_ |
+| Ad-preview photos | `assets/ad_images/` (5 photos) | From the Tesla, Hyundai and Chevrolet websites, © the respective companies. Used only as placeholders in the UI previews of this non-commercial class project; not licensed for reuse |
 | Placement character limits | `check.py` (`PLACEMENTS`) | Published platform specs (Meta, TikTok, Google Ads); sources in `CHANGES.md` |
 
 Vehicle specs: "Electric Vehicle Market and Pricing Dataset 2026" by patelris, Kaggle,
