@@ -10,6 +10,7 @@ the UI can show copy within ~2 s and attach the checks when they arrive.
     python pipeline.py    # self-check on two briefs
 """
 
+import re
 import time
 from typing import TypedDict
 
@@ -65,6 +66,10 @@ def feedback_text(reviews):
     lines = []
     for i, r in enumerate(reviews, 1):
         for p in r["rules"]:
+            m = re.match(r"length: (\w+) is (\d+) chars \(max (\d+)\)", p)
+            if m:  # say exactly how much to cut: "shorten it" alone often comes back still too long
+                over = int(m[2]) - int(m[3])
+                p += f" - cut at least {over + 10} characters (about {over // 6 + 2} words)"
             lines.append(f"Variant {i}: {p}")
         for c in r["unsupported"]:
             lines.append(f"Variant {i}: unsupported claim '{c}' - remove it or say only what the cards state")

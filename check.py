@@ -57,6 +57,22 @@ def limits_for(channel, placement=None):
     for field, fs in (spec["fields"].items() if spec else []):
         limits[field] = fs.get("max") or fs["rec"]
     return limits
+
+
+def targets_for(channel, placement=None):
+    """What the writer should aim for: the placement's rec where it is below the hard limit, else the limit.
+    LLMs miscount characters and tend to land on or just over a stated limit, so aiming lower leaves room."""
+    targets = limits_for(channel, placement)
+    spec = PLACEMENTS.get(channel, {}).get(placement)
+    for field, fs in (spec["fields"].items() if spec else []):
+        if fs.get("rec") and fs["rec"] < targets[field]:
+            targets[field] = fs["rec"]
+    return targets
+
+
+def words_for(chars):
+    """Rough word budget for a character count (English ad copy averages ~6 characters per word incl. space)."""
+    return max(1, chars // 6)
 SPEC_FIELDS = ["variant", "range_miles", "battery_capacity_kwh", "charging_speed_kw", "acceleration_0_60_mph",
                "top_speed_mph", "price_usd", "drive_type", "seating_capacity", "cargo_volume_cubic_ft",
                "warranty_years"]

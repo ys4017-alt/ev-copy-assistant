@@ -13,7 +13,7 @@ from functools import lru_cache
 
 from openai import APIError, OpenAI, RateLimitError
 
-from check import EMAIL_WORDS, PLACEMENTS, SPEC_FIELDS, check_rules, limits_for
+from check import EMAIL_WORDS, PLACEMENTS, SPEC_FIELDS, check_rules, limits_for, targets_for, words_for
 from retrieval import (COPY_FIELDS, DATA, GUIDES, GUIDE_MODEL_HEADINGS, HERE, detect_model,
                        get_examples, get_specs, retrieve_for_copy)
 
@@ -102,13 +102,19 @@ def build_messages(brief, brand, channel, model=None, n=N_VARIANTS, placement=No
         f"Return JSON only: {{\"variants\": [{{{', '.join(repr(f) + ': ...' for f in fields)}, "
         "\"disclaimer\": ..., \"sources\": [card ids used]}}]}} with exactly "
         f"{n} variants that take clearly different angles.\n\n# BRAND GUIDE\n{guide_text(brand, channel, model)}")
-    limits = [f"{f}: at most {c} characters" for f, c in limits_for(channel, placement).items()]
+    targets = targets_for(channel, placement)
+    limits = []
+    for f, c in limits_for(channel, placement).items():
+        t = targets[f]
+        aim = f"aim for {t} characters, never more than {c}" if t < c else f"at most {c} characters"
+        limits.append(f"{f}: {aim} (about {words_for(t)} words)")
     if channel == "email":
         limits.append(f"body: {EMAIL_WORDS[0]}-{EMAIL_WORDS[1]} words")
     where = PLACEMENTS.get(channel, {}).get(placement, {}).get("label", "not specified")
     user = (f"BRIEF: {brief}\nCHANNEL: {channel}\nPLACEMENT: {where}\n"
             f"MODEL: {COPY_NAME.get(model, model) or 'not specified'}\n"
-            f"HARD LIMITS (count before answering): {'; '.join(limits)}\n\n"
+            f"HARD LIMITS (count the characters of each field before answering; when in doubt, cut a word): "
+            f"{'; '.join(limits)}\n\n"
             f"# FEATURE CARDS\n{card_text}\n\n# SPECS\n{spec_text(model)}\n\n"
             f"# APPROVED PAST ADS (same brand and channel; match the voice, do not copy)\n{example_text or 'none'}")
     return [{"role": "system", "content": system}, {"role": "user", "content": user}], cards, model
