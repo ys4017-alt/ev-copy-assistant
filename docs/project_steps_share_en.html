@@ -65,7 +65,6 @@
 <body>
 <main>
 
-
 <div class="lang-en">
 <h1>Copywriting Assistant, EV Marketer</h1>
 <p class="sub">APAN 5560 final project · What each step does, explained · Based on: <code>project.md</code>, as of the afternoon of 2026-11-23</p>
@@ -79,9 +78,6 @@
   <span><span class="made">(Step N)</span> = the step that built that file or feature</span>
 </div>
 </div>
-
-
-
 <div class="lang-en">
 <div class="tabbar">
   <button data-tab="steps" class="on" onclick="showTab('steps')">Steps</button>
@@ -337,13 +333,26 @@ There are two ways to search, depending on the kind of ingredient.</p>
 <ul>
   <li><code>data/feature_cards.json</code> <span class="made">(Step 2-2b)</span> — One card = one model × one feature.
     Title · 2–4 sentence summary · cautions (<span class="en">caution</span>, e.g. "don't promise free Supercharging") · source PDF and page numbers.</li>
-  <li>18 features: <code>home_charging</code>, <code>fast_charging</code>, <code>regen_braking</code>, <code>adaptive_cruise</code>, <code>preconditioning</code>, <code>towing</code> …</li>
+  <li>19 features: <code>home_charging</code>, <code>fast_charging</code>, <code>regen_braking</code>, <code>adaptive_cruise</code>, <code>preconditioning</code>, <code>towing</code> …</li>
   <li><code>check_cards.py</code> <span class="made">(Step 2-2b)</span> — Automatic checks:
     required fields · known brand/model/feature, page numbers that exist in the PDF, <b>no numbers</b> (numbers only come from the DB),
     and <b>no manual sentence copied verbatim for 8+ words</b>.</li>
-  <li>Result: <b>159 cards across 9 models</b> (150 cards + 9 <code>cabin_climate</code> cards added after the human-written question U01 exposed a gap), 0 issues from <code>check_cards.py</code>.
-    <span class="made">Model 3 19 · Model Y 18 · Cybertruck 18 · Ioniq 5 18 · Ioniq 6 18 · Kona Electric 18 · Equinox EV 17 · Silverado EV 17 · Blazer EV 16</span></li>
+  <li>Result: <b>159 cards across 9 models</b> (150 cards + 9 <code>cabin_climate</code> cards added after the human-written question U01 exposed a gap), 0 issues from <code>check_cards.py</code>.</li>
 </ul>
+<table>
+  <tr><th>Brand (total)</th><th>Model</th><th>Cards</th></tr>
+  <tr><td rowspan="3"><b>Tesla</b> (55)</td><td>Model 3</td><td>19</td></tr>
+  <tr><td>Model Y</td><td>18</td></tr>
+  <tr><td>Cybertruck</td><td>18</td></tr>
+  <tr><td rowspan="3"><b>Hyundai</b> (54)</td><td>Ioniq 5</td><td>18</td></tr>
+  <tr><td>Ioniq 6</td><td>18</td></tr>
+  <tr><td>Kona Electric</td><td>18</td></tr>
+  <tr><td rowspan="3"><b>Chevrolet</b> (50)</td><td>Equinox EV</td><td>17</td></tr>
+  <tr><td>Silverado EV</td><td>17</td></tr>
+  <tr><td>Blazer EV</td><td>16</td></tr>
+  <tr><td colspan="2"><b>Total</b></td><td><b>159</b></td></tr>
+</table>
+
 
 <details class="box" open>
   <summary><b>What the cards have in common</b> <span class="made">(④ counts are based on the first 150 cards)</span></summary>
