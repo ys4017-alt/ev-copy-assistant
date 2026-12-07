@@ -6,10 +6,12 @@ The draft appears as soon as it is written (~2 s); rule and fact checks attach w
 and a version with problems is rewritten once.
 """
 
+import base64
 import csv
 import html
 import io
 import json
+from pathlib import Path
 
 import streamlit as st
 
@@ -21,7 +23,18 @@ from retrieval import (BRANDS, COPY_FIELDS, DATA, MODEL_BRAND, _encode, _kb, del
 COPY_NAME = {"Ioniq 5": "IONIQ 5", "Ioniq 6": "IONIQ 6"}
 CHANNELS = {"social": "Social ad", "search": "Search ad", "email": "Email"}
 
-st.set_page_config(page_title="EV Copy Assistant", page_icon="⚡", layout="wide")
+# Photos for the ad previews. Each entry: file in assets/ad_images/, and the point to keep in frame
+# (CSS object-position) when the photo is cropped to the Meta or TikTok shape.
+IMAGES = Path(__file__).parent / "assets" / "ad_images"
+BRAND_IMAGE = {"Tesla": ("tesla.jpg", "50% 70%"),
+               "Hyundai": ("hyundai.jpg", "40% 65%"),
+               "Chevrolet": ("chevrolet.jpg", "75% 60%")}
+# fast_charging.jpg first: Version 2 shows a plug close-up, not a car that could read as another brand
+CHARGING_IMAGES = [("fast_charging.jpg", "65% 50%"), ("charging.jpg", "60% 55%")]
+CUSTOM_IMAGE = None  # the marketer's own image as a data URI; set by the uploader in the sidebar
+SAMPLE_TAG = '<span class="sample-tag">Sample image</span>'
+
+st.set_page_config(page_title="EV Copy Assistant", layout="wide")
 
 st.markdown("""<style>
 .badge{display:inline-block;padding:3px 12px;border-radius:999px;font-size:0.8rem;font-weight:600;margin-bottom:8px}
@@ -40,12 +53,15 @@ st.markdown("""<style>
 .ad-text{padding:6px 12px 10px;line-height:1.4}
 .more{color:#65676b;font-weight:600}
 .ad-media{height:150px;background:linear-gradient(135deg,#dfe7ef,#b9c7d6);display:flex;align-items:center;justify-content:center;color:#4a5a6a;font-weight:600}
+img.ad-media{display:block;width:100%;height:250px;object-fit:cover}
+.media-wrap{position:relative}
+.sample-tag{position:absolute;top:8px;right:8px;z-index:1;background:rgba(0,0,0,.6);color:#fff;font-size:0.7rem;font-weight:600;padding:2px 9px;border-radius:999px;text-shadow:none}
 .ad-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:#f0f2f5}
 .ad-head{font-weight:600}
 .cta{background:#e4e6eb;border-radius:6px;padding:6px 12px;font-weight:600;font-size:0.85rem;white-space:nowrap}
 .ad.tiktok{background:#000;color:#fff;border:none}
 .ad.tiktok{max-width:280px}
-.tt-media{height:440px;display:flex;flex-direction:column;justify-content:flex-end;padding:14px;background:linear-gradient(180deg,#3a3a3a,#000);line-height:1.4}
+.tt-media{position:relative;height:440px;display:flex;flex-direction:column;justify-content:flex-end;padding:14px;background:linear-gradient(180deg,#3a3a3a,#000);line-height:1.4;background-size:cover;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 .tt-media .cta{background:#fe2c55;color:#fff;align-self:flex-start;margin-top:10px}
 .ad.google{padding:12px 14px;max-width:600px}
 .g-url{font-size:0.8rem;color:#202124}
@@ -93,20 +109,67 @@ def char_meter(value, spec):
                 unsafe_allow_html=True)
 
 
-def preview_html(variant, spec, brand, model):
+@st.cache_data
+def image_uri(filename):
+    """A photo as a data URI, so it can sit inside the preview HTML (st.markdown cannot load local files)."""
+    path = IMAGES / filename
+    if not path.exists():
+        return None
+    return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+
+
+def ad_image(brand, slot=0):
+    """Photo for the preview in position `slot` (0 = Version 1, 1 = Version 2).
+    Version 1 gets the brand's photo; Version 2 gets a charging photo, so the two previews side by side
+    never repeat a picture. With no brand photo, both use charging photos (one each)."""
+    if brand in BRAND_IMAGE:
+        return BRAND_IMAGE[brand] if slot == 0 else CHARGING_IMAGES[(slot - 1) % len(CHARGING_IMAGES)]
+    return CHARGING_IMAGES[slot % len(CHARGING_IMAGES)]
+
+
+@st.cache_data(max_entries=5)
+def upload_uri(data):
+    """An uploaded image as a JPEG data URI, at most 1200 px on its longest side (phone photos can be
+    several MB, and the page re-sends the previews on every rerun). Turned upright using its EXIF data."""
+    from PIL import Image, ImageOps  # Pillow is installed with Streamlit
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    im.thumbnail((1200, 1200))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def ad_media(brand, slot):
+    """(data URI or None, focus point, is_sample) for one preview.
+    An uploaded image is used for both versions, so the marketer compares the two copies over the same creative."""
+    if CUSTOM_IMAGE:
+        return CUSTOM_IMAGE, "50% 50%", False
+    filename, focus = ad_image(brand, slot)
+    return image_uri(filename), focus, True
+
+
+def preview_html(variant, spec, brand, model, slot=0):
     """A simple mock-up of how the ad looks on the chosen platform, cut where the platform cuts it."""
     fields = spec["fields"]
+    uri, focus, sample = ad_media(brand, slot)
+    tag = SAMPLE_TAG if uri and sample else ""
     if spec["preview"] == "meta":
         text, rec = variant.get("text", ""), fields["text"]["rec"]
         shown = esc(text[:rec].rstrip()) + ('… <span class="more">See more</span>' if len(text) > rec else "")
         head = esc(cut(variant.get("headline", ""), fields["headline"]["rec"]))
+        media = (f'<div class="media-wrap"><img class="ad-media" src="{uri}" alt="{esc(model or brand)}" '
+                 f'style="object-position:{focus}">{tag}</div>'
+                 if uri else f'<div class="ad-media">{esc(model or brand)}</div>')
         return (f'<div class="ad"><div class="ad-top"><div class="avatar">{esc(brand[:1])}</div>'
                 f'<div><b>{esc(brand)}</b><br><small>Sponsored</small></div></div>'
-                f'<div class="ad-text">{shown}</div><div class="ad-media">{esc(model or brand)}</div>'
+                f'<div class="ad-text">{shown}</div>{media}'
                 f'<div class="ad-foot"><div class="ad-head">{head}</div><span class="cta">Learn more</span></div></div>')
     if spec["preview"] == "tiktok":
         text = cut(variant.get("text", ""), fields["text"]["rec"])
-        return (f'<div class="ad tiktok"><div class="tt-media"><div><b>@{esc(brand.lower())}</b> · Sponsored</div>'
+        # Photo behind the text, darkened toward the bottom so the white caption stays readable
+        bg = (f' style="background-image:linear-gradient(180deg,rgba(0,0,0,.05) 35%,rgba(0,0,0,.8)),url({uri});'
+              f'background-position:{focus}"' if uri else "")
+        return (f'<div class="ad tiktok"><div class="tt-media"{bg}>{tag}<div><b>@{esc(brand.lower())}</b> · Sponsored</div>'
                 f'<div>{esc(text)}</div><span class="cta">Learn more</span></div></div>')
     # google: show the full text; the meters flag anything over the hard limit
     domain = brand.lower().replace(" ", "") + ".com"
@@ -126,9 +189,9 @@ def placement_spec(result_channel, stored_placement):
 
 # --- rendering ----------------------------------------------------------------------------------
 
-def show_copy(variant, channel, spec=None, brand="", model=""):
+def show_copy(variant, channel, spec=None, brand="", model="", slot=0):
     if spec:
-        st.markdown(preview_html(variant, spec, brand, model), unsafe_allow_html=True)
+        st.markdown(preview_html(variant, spec, brand, model, slot), unsafe_allow_html=True)
     elif channel == "social":
         st.markdown(f"**{variant['headline']}**")
         st.write(variant["text"])
@@ -222,7 +285,7 @@ def draw_variants(area, state, status, spec=None):
                     st.markdown('<span class="badge blue">Checking rules and facts…</span>', unsafe_allow_html=True)
                 elif state.get("reviews"):
                     status_badge(state["reviews"][i], variant, spec)
-                show_copy(variant, channel, spec, state["brand"], model)
+                show_copy(variant, channel, spec, state["brand"], model, slot=i)
                 show_meters(variant, spec)
                 if status != "checking" and state.get("reviews"):
                     show_review(state["reviews"][i], variant, spec)
@@ -326,6 +389,16 @@ with st.sidebar:
                               help="Sets the character limits and the preview. You can switch it after the "
                                    "copy is written to see how the same copy fits elsewhere.")
                  if options else None)
+    if placement and options[placement]["preview"] in ("meta", "tiktok"):
+        upload = st.file_uploader("Your ad image (optional)", type=["jpg", "jpeg", "png", "webp"],
+                                  key="ad_image_upload",
+                                  help="Preview the copy over your own creative. Without one, the previews use "
+                                       "sample photos. The image is only used in this session; it is not saved.")
+        if upload:
+            try:
+                CUSTOM_IMAGE = upload_uri(upload.getvalue())
+            except Exception:
+                st.error("Couldn't read that image. Try a JPG or PNG.")
     brief = st.text_area("Brief", placeholder="e.g. Road trip: the car plans the charging stops for you", height=120)
     go = st.button("Write copy", type="primary", use_container_width=True, disabled=not brief.strip())
 

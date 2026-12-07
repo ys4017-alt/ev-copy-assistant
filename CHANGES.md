@@ -68,12 +68,51 @@ Fields a placement does not list keep the channel default (e.g. TikTok's unused 
 | 20 | `check.py` | Tesla's own feature name **"Full Self-Driving (Supervised)"** triggered the banned term "self-driving", so any FSD copy failed and the rewrite could not fix it (this was the "self-driving survived the rewrite" bug) | "Full Self-Driving" is removed from the text before the banned-term check. Plain "self-driving" is still banned, and "Full Self-Driving" without "(Supervised)" is still flagged by its own rule |
 | 21 | `generate.py` | Copy that stated a range got "range stated without 'Actual range varies…' disclaimer" because the writer wrote "Estimated range varies…". The rule is right (the guide asks for that wording); the prompt never told the writer | One sentence added to the system prompt: if the copy states a range, the disclaimer must contain the exact words "Actual range varies" |
 
+## Part 3 — TikTok copy still came back over 100 characters
+
+LLMs count characters poorly and tend to land on or just over a stated limit, and the rewrite feedback only
+said "text is 115 chars (max 100)".
+
+| # | File | What changed | Why |
+|---|---|---|---|
+| 22 | `check.py` | New `targets_for(channel, placement)`: the writer's target is the placement's rec when it is below the hard limit (TikTok: aim 80, max 100); new `words_for(chars)` (~6 characters per word) | Aiming below the hard limit leaves room for miscounting |
+| 23 | `generate.py` | Prompt limits now read e.g. `text: aim for 80 characters, never more than 100 (about 13 words)`, plus "count the characters of each field before answering; when in doubt, cut a word" | Models keep to word budgets better than character counts |
+| 24 | `pipeline.py` | Rewrite feedback for a length problem says how much to cut: `… - cut at least 25 characters (about 4 words)` (overrun + 10) | "Too long" alone often came back still too long |
+
+The check itself is unchanged: TikTok text is still flagged only above 100.
+
+## Part 4 — photos in the ad previews (photos and first version of the code from a teammate)
+
+| # | File | What changed | Why |
+|---|---|---|---|
+| 25 | `assets/ad_images/` | **New**: `tesla.jpg`, `hyundai.jpg`, `chevrolet.jpg`, `charging.jpg`, `fast_charging.jpg` (resized to ~1200 px, 60–240 KB each) | Real photos instead of the grey placeholder |
+| 26 | `app.py` | `BRAND_IMAGE` / `CHARGING_IMAGES` and `ad_image(brand, slot)`: Version 1 shows the selected brand's photo, Version 2 a charging photo, so the two previews side by side never repeat | Matches the brand in the sidebar; variety across the two versions |
+| 27 | `app.py` | Meta feed / carousel previews show the photo (250 px tall, `object-fit: cover`); TikTok uses it as the full-height background with a dark fade under the caption | Closer to how the real placements look |
+| 28 | `app.py` | `image_uri()` embeds each photo as a cached base64 data URI | `st.markdown` HTML cannot load local files; caching avoids re-encoding on every rerun |
+| 29 | `app.py` | Version 2 uses `fast_charging.jpg` (plug close-up) first; `charging.jpg` is the fallback for brands without a photo | With the original order, `fast_charging.jpg` was never shown for the three brands, and `charging.jpg` shows a car of another make next to Tesla / Hyundai / Chevrolet copy |
+
+| 30 | `app.py` | A small **"Sample image"** tag in the top-right corner of every stock photo in the Meta and TikTok previews | Makes clear the photos are placeholders, so nobody judges the copy, or the brand match, by them |
+| 31 | `app.py` | Sidebar **"Your ad image (optional)"** uploader (JPG, PNG, WEBP), shown for Meta and TikTok placements. The uploaded image replaces the sample photos in **both** versions and has no "Sample image" tag. It is resized to ≤ 1200 px (`upload_uri()`, cached), turned upright from its EXIF data, and kept only for the session, not saved | A brand can preview the copy over its real creative; both versions on the same image keeps the comparison about the copy. Resizing keeps large phone photos from slowing every rerun |
+
+Google search previews stay text-only (real responsive search ads have no image). The Saved tab is unchanged.
+Each photo has a focus point (CSS `object-position`) in `BRAND_IMAGE`; adjust it there if a photo is swapped.
+Missing image files fall back to the old placeholder.
+
+**Photo sources and licences:** _to fill in: where each photo comes from and its licence (e.g. Unsplash / Pexels
+licence), like the data sources in the README._
+
 ## Still open (for the group)
 
-1. **Saved copy does not record the placement.** Would need a `placement` column in `saved_copies`
+- **Photos that may not match the brand:** `hyundai.jpg` looks like it may be a different make (please check the
+  badge), and `chevrolet.jpg` looks like a gas Silverado rather than an EV (the Silverado EV has a closed front).
+  For an EV ad tool, swapping in a Hyundai EV and a Chevrolet EV (e.g. Equinox EV or Silverado EV) would be safer.
+- **Email copy for Model 3 mentioned "Model Y"** (seen in the demo recording). `check_rules` only flags other
+  brands' models, so a wrong model of the same brand passes. A rule "copy names a model other than the selected
+  one" would catch it.
+- **Saved copy does not record the placement.** Would need a `placement` column in `saved_copies`
    (`retrieval.py`: `save_copy`, `list_copies`).
-2. **`api.py` could accept a placement** in the `/copy` request body and pass it to `run(..., placement=...)`.
-3. TikTok has no headline, but the writer still produces one (the social JSON shape requires it); the UI hides it.
+- **`api.py` could accept a placement** in the `/copy` request body and pass it to `run(..., placement=...)`.
+- TikTok has no headline, but the writer still produces one (the social JSON shape requires it); the UI hides it.
 
 ## Character limits used (and sources)
 
